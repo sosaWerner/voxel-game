@@ -1,0 +1,67 @@
+cmake_minimum_required(VERSION 3.20)
+project(voxel_game)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Default to an optimized build. With no build type set, compilers use -O0
+# (no optimization at all), which makes even the mesher needlessly slow.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+# Vulkan validation layers: ON by default (readable errors while developing).
+# Turn off for a "shipping" build:  cmake -DVOXEL_VALIDATION=OFF ..
+option(VOXEL_VALIDATION "Enable Vulkan validation layers" ON)
+
+find_package(Vulkan REQUIRED)
+find_package(glfw3 REQUIRED)
+find_package(glm REQUIRED)
+
+# glslc compiles the shaders to SPIR-V automatically on every build.
+find_program(GLSLC glslc REQUIRED)
+
+set(SHADER_SOURCES
+    ${CMAKE_SOURCE_DIR}/shaders/triangle.vert
+    ${CMAKE_SOURCE_DIR}/shaders/triangle.frag
+)
+
+foreach(SHADER ${SHADER_SOURCES})
+    get_filename_component(SHADER_NAME ${SHADER} NAME)
+    set(SPIRV ${CMAKE_BINARY_DIR}/shaders/${SHADER_NAME}.spv)
+    add_custom_command(
+        OUTPUT ${SPIRV}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/shaders
+        COMMAND ${GLSLC} ${SHADER} -o ${SPIRV}
+        DEPENDS ${SHADER}
+        COMMENT "Compiling shader ${SHADER_NAME}"
+    )
+    list(APPEND SPIRV_BINARY_FILES ${SPIRV})
+endforeach()
+
+add_custom_target(Shaders DEPENDS ${SPIRV_BINARY_FILES})
+
+add_executable(voxel_game
+    src/main.cpp
+    src/VulkanContext.cpp
+    src/SwapChain.cpp
+    src/Pipeline.cpp
+    src/Buffers.cpp
+    src/Texture.cpp
+    src/Camera.cpp
+    src/Chunk.cpp
+    src/Renderer.cpp
+)
+add_dependencies(voxel_game Shaders)
+target_link_libraries(voxel_game Vulkan::Vulkan glfw glm::glm)
+target_include_directories(voxel_game PRIVATE external src)
+target_compile_definitions(voxel_game PRIVATE
+    SHADER_DIR="${CMAKE_BINARY_DIR}/shaders/"
+    ASSET_DIR="${CMAKE_SOURCE_DIR}/assets/textures/blocks/"
+)
+if(VOXEL_VALIDATION)
+    target_compile_definitions(voxel_game PRIVATE ENABLE_VALIDATION)
+endif()
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(voxel_game PRIVATE -Wall -Wextra)
+endif()
