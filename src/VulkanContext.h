@@ -3,6 +3,7 @@
 // Everything else (swapchain, pipeline, buffers...) is built ON TOP of this.
 #pragma once
 #include "Common.h"
+#include "vk_mem_alloc.h" // declarations only; the implementation lives in VmaImpl.cpp
 #include <vector>
 
 struct QueueFamilyIndices {
@@ -38,17 +39,17 @@ public:
     VkQueue          graphicsQueue  = VK_NULL_HANDLE;
     VkQueue          presentQueue   = VK_NULL_HANDLE;
     VkCommandPool    commandPool    = VK_NULL_HANDLE;
+    // GPU memory allocator. Created right after the device, destroyed right
+    // before it, so every Buffer/Texture/depth image must die before ctx.
+    VmaAllocator     allocator      = VK_NULL_HANDLE;
     QueueFamilyIndices queueFamilies;
-
-    // Finds a GPU memory type matching both the resource's requirements
-    // (typeFilter) and the properties we want (host-visible, device-local...).
-    uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties) const;
 
 private:
     void createInstance();
     void createSurface(GLFWwindow* window);
     void pickPhysicalDevice();
     void createLogicalDevice();
+    void createAllocator();
     void createCommandPool();
     void cleanup(); // safe to call on a half-built object
 };

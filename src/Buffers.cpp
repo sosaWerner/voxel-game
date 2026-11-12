@@ -6,58 +6,59 @@
 // ---- Buffer (RAII) ---------------------------------------------------------
 
 void Buffer::destroy() {
-    if (device_ != VK_NULL_HANDLE) {
-        vkDestroyBuffer(device_, buffer_, nullptr);
-        vkFreeMemory(device_, memory_, nullptr); // also unmaps if it was mapped
+    if (allocator_ != VK_NULL_HANDLE && buffer_ != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator_, buffer_, allocation_); // frees + unmaps
     }
-    device_ = VK_NULL_HANDLE;
+    allocator_ = VK_NULL_HANDLE;
     buffer_ = VK_NULL_HANDLE;
-    memory_ = VK_NULL_HANDLE;
+    allocation_ = VK_NULL_HANDLE;
     size_ = 0;
+    mapped_ = nullptr;
 }
 
 void Buffer::swap(Buffer& other) noexcept {
-    std::swap(device_, other.device_);
+    std::swap(allocator_, other.allocator_);
     std::swap(buffer_, other.buffer_);
-    std::swap(memory_, other.memory_);
+    std::swap(allocation_, other.allocation_);
     std::swap(size_, other.size_);
+    std::swap(mapped_, other.mapped_);
+}
+
+void Buffer::write(const void* data, VkDeviceSize bytes, VkDeviceSize offset) {
+    if (!mapped_) throw std::logic_error("Buffer::write on a buffer that is not host-mapped!");
+    if (offset + bytes > size_) throw std::out_of_range("Buffer::write out of range!");
+    std::memcpy(static_cast<char*>(mapped_) + offset, data, static_cast<size_t>(bytes));
+    // No-op on coherent memory; required on non-coherent memory.
+    vmaFlushAllocation(allocator_, allocation_, offset, bytes);
 }
 
 // ---- Generic creation ------------------------------------------------------
 
 Buffer createBuffer(const VulkanContext& ctx, VkDeviceSize size,
-                    VkBufferUsageFlags usage, VkMemoryPropertyFlags properties) {
+                    VkBufferUsageFlags usage, BufferMemory memory) {
     VkBufferCreateInfo bufferInfo{};
     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bufferInfo.size = size;
     bufferInfo.usage = usage;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-    VkBuffer buffer;
-    if (vkCreateBuffer(ctx.device, &bufferInfo, nullptr, &buffer) != VK_SUCCESS) {
+    VmaAllocationCreateInfo allocInfo{};
+    if (memory == BufferMemory::HostMapped) {
+        allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+        allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                          VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    } else {
+        allocInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    }
+
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VmaAllocation allocation = VK_NULL_HANDLE;
+    VmaAllocationInfo resultInfo{};
+    if (vmaCreateBuffer(ctx.allocator, &bufferInfo, &allocInfo, &buffer, &allocation,
+                        &resultInfo) != VK_SUCCESS) {
         throw std::runtime_error("Failed to create buffer!");
     }
-
-    VkMemoryRequirements memRequirements;
-    vkGetBufferMemoryRequirements(ctx.device, buffer, &memRequirements);
-
-    VkMemoryAllocateInfo allocInfo{};
-    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    allocInfo.allocationSize = memRequirements.size;
-
-    VkDeviceMemory memory;
-    try {
-        allocInfo.memoryTypeIndex = ctx.findMemoryType(memRequirements.memoryTypeBits, properties);
-        if (vkAllocateMemory(ctx.device, &allocInfo, nullptr, &memory) != VK_SUCCESS) {
-            throw std::runtime_error("Failed to allocate buffer memory!");
-        }
-    } catch (...) {
-        vkDestroyBuffer(ctx.device, buffer, nullptr); // don't leak the half-made buffer
-        throw;
-    }
-
-    vkBindBufferMemory(ctx.device, buffer, memory, 0);
-    return Buffer(ctx.device, buffer, memory, size);
+    return Buffer(ctx.allocator, buffer, allocation, size, resultInfo.pMappedData);
 }
 
 // ---- One-shot command buffers ---------------------------------------------
@@ -107,16 +108,12 @@ Buffer createDeviceLocalBuffer(const VulkanContext& ctx, const void* data,
                                VkDeviceSize size, VkBufferUsageFlags usage) {
     // 1. Staging: CPU-writable memory, only used as the copy source.
     Buffer staging = createBuffer(ctx, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-
-    void* mapped;
-    vkMapMemory(ctx.device, staging.memory(), 0, size, 0, &mapped);
-    std::memcpy(mapped, data, static_cast<size_t>(size));
-    vkUnmapMemory(ctx.device, staging.memory());
+                                  BufferMemory::HostMapped);
+    staging.write(data, size);
 
     // 2. Final buffer: GPU-only memory (fastest for the GPU to read).
     Buffer result = createBuffer(ctx, size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+                                 BufferMemory::DeviceLocal);
 
     // 3. Copy, then `staging` frees itself when this function returns.
     copyBuffer(ctx, staging.handle(), result.handle(), size);
@@ -142,16 +139,13 @@ MeshBuffers::MeshBuffers(const VulkanContext& ctx,
 
 UniformBuffers::UniformBuffers(const VulkanContext& ctx) {
     buffers_.reserve(MAX_FRAMES_IN_FLIGHT);
-    mapped_.resize(MAX_FRAMES_IN_FLIGHT);
 
     for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
         buffers_.push_back(createBuffer(ctx, sizeof(UniformBufferObject),
-            VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT));
-        vkMapMemory(ctx.device, buffers_[i].memory(), 0, sizeof(UniformBufferObject), 0, &mapped_[i]);
+            VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, BufferMemory::HostMapped));
     }
 }
 
 void UniformBuffers::update(size_t frame, const UniformBufferObject& ubo) {
-    std::memcpy(mapped_[frame], &ubo, sizeof(ubo));
+    buffers_[frame].write(&ubo, sizeof(ubo)); // buffers stay mapped for their whole life
 }

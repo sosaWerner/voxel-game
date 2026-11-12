@@ -45,6 +45,6 @@ private:
     std::vector<VkFramebuffer> framebuffers_;
     VkFormat depthFormat_{};
     VkImage depthImage_ = VK_NULL_HANDLE;
-    VkDeviceMemory depthImageMemory_ = VK_NULL_HANDLE;
+    VmaAllocation depthAllocation_ = VK_NULL_HANDLE;
     VkImageView depthImageView_ = VK_NULL_HANDLE;
 };
