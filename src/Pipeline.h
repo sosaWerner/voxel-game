@@ -5,6 +5,12 @@
 #include "Common.h"
 #include "VulkanContext.h"
 
+// Per-draw data pushed with vkCmdPushConstants (vertex stage). 12 bytes, well
+// under the 128-byte minimum guaranteed by Vulkan. Must match the shader.
+struct ChunkPushConstants {
+    glm::vec3 origin; // chunk's world-space min corner
+};
+
 class Pipeline {
 public:
     Pipeline(const VulkanContext& ctx, VkFormat colorFormat, VkFormat depthFormat);
