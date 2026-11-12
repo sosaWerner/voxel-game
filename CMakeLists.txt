@@ -51,6 +51,7 @@ add_executable(voxel_game
     src/Texture.cpp
     src/Camera.cpp
     src/Chunk.cpp
+    src/ChunkMeshes.cpp
     src/VmaImpl.cpp
     src/Renderer.cpp
 )

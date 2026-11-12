@@ -64,16 +64,14 @@ void FrameSync::resizeRenderFinished(size_t swapChainImageCount) {
 
 // ---- Renderer: construction / destruction ---------------------------------
 
-Renderer::Renderer(GLFWwindow* window,
-                   const std::vector<Vertex>& vertices,
-                   const std::vector<uint32_t>& indices)
+Renderer::Renderer(GLFWwindow* window)
     // Initialised in declaration order. Each line depends on the ones above it.
     : window_(window),
       ctx_(window),
       swapChain_(ctx_, window),
       pipeline_(ctx_, swapChain_.imageFormat(), swapChain_.depthFormat()),
       texture_(ctx_, std::string(ASSET_DIR) + "floor_ground_grass.png"),
-      mesh_(ctx_, vertices, indices),
+      chunkMeshes_(ctx_),
       uniforms_(ctx_),
       sync_(ctx_.device, swapChain_.imageCount()) {
     try {
@@ -87,8 +85,7 @@ Renderer::Renderer(GLFWwindow* window,
         vkDestroyDescriptorPool(ctx_.device, descriptorPool_, nullptr);
         throw;
     }
-    std::cout << "Renderer ready: " << swapChain_.imageCount() << " swapchain images, "
-              << mesh_.indexCount() << " indices. Entering render loop.\n";
+    std::cout << "Renderer ready: " << swapChain_.imageCount() << " swapchain images. Entering render loop.\n";
 }
 
 Renderer::~Renderer() {
@@ -98,6 +95,15 @@ Renderer::~Renderer() {
     // idea as command pool -> command buffers). Everything else is cleaned up
     // by the member destructors, in reverse order of declaration.
     vkDestroyDescriptorPool(ctx_.device, descriptorPool_, nullptr);
+}
+
+void Renderer::setChunkMesh(const ChunkCoord& coord, const std::vector<Vertex>& vertices,
+                            const std::vector<uint32_t>& indices) {
+    chunkMeshes_.set(coord, vertices, indices, frameCounter_);
+}
+
+void Renderer::removeChunkMesh(const ChunkCoord& coord) {
+    chunkMeshes_.remove(coord, frameCounter_);
 }
 
 void Renderer::createDescriptorSets() {
@@ -222,11 +228,6 @@ void Renderer::recordCommandBuffer(VkCommandBuffer cmd, uint32_t imageIndex) {
     vkCmdBeginRenderPass(cmd, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_.handle());
 
-    VkBuffer vertexBuffers[] = { mesh_.vertexBuffer() };
-    VkDeviceSize offsets[] = { 0 };
-    vkCmdBindVertexBuffers(cmd, 0, 1, vertexBuffers, offsets);
-    vkCmdBindIndexBuffer(cmd, mesh_.indexBuffer(), 0, VK_INDEX_TYPE_UINT32);
-
     // This frame's descriptor set = this frame's uniform buffer + the texture.
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_.layout(),
                             0, 1, &descriptorSets_[currentFrame_], 0, nullptr);
@@ -245,7 +246,7 @@ void Renderer::recordCommandBuffer(VkCommandBuffer cmd, uint32_t imageIndex) {
     scissor.extent = extent;
     vkCmdSetScissor(cmd, 0, 1, &scissor);
 
-    vkCmdDrawIndexed(cmd, mesh_.indexCount(), 1, 0, 0, 0);
+    chunkMeshes_.draw(cmd, pipeline_.layout()); // one push constant + draw per chunk
     vkCmdEndRenderPass(cmd);
 
     if (vkEndCommandBuffer(cmd) != VK_SUCCESS) {
@@ -263,6 +264,9 @@ void Renderer::recreateSwapChain() {
 void Renderer::drawFrame(const Camera& camera, bool& framebufferResized) {
     VkFence frameFence = sync_.inFlight(currentFrame_);
     vkWaitForFences(ctx_.device, 1, &frameFence, VK_TRUE, UINT64_MAX);
+    // Frames older than MAX_FRAMES_IN_FLIGHT are finished now, so meshes
+    // retired back then can be freed.
+    chunkMeshes_.collectRetired(frameCounter_);
 
     uint32_t imageIndex;
     VkResult acquireResult = vkAcquireNextImageKHR(ctx_.device, swapChain_.handle(), UINT64_MAX,
@@ -330,4 +334,5 @@ void Renderer::drawFrame(const Camera& camera, bool& framebufferResized) {
     }
 
     currentFrame_ = (currentFrame_ + 1) % MAX_FRAMES_IN_FLIGHT;
+    ++frameCounter_;
 }

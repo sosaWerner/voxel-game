@@ -1,11 +1,12 @@
 // Renderer.h - ties the pieces together and draws frames: owns the Vulkan
-// context, swapchain, pipeline, texture, mesh and uniform buffers, plus the
+// context, swapchain, pipeline, texture, chunk meshes and uniform buffers, plus the
 // descriptor sets, command buffers and sync objects that connect them.
 #pragma once
 #include "Common.h"
 #include "Buffers.h"
 #include "Camera.h"
 #include "Chunk.h"
+#include "ChunkMeshes.h"
 #include "Pipeline.h"
 #include "SwapChain.h"
 #include "Texture.h"
@@ -43,13 +44,19 @@ private:
 class Renderer {
 public:
     // Builds the whole renderer (or throws, cleaning up whatever existed).
-    Renderer(GLFWwindow* window,
-             const std::vector<Vertex>& vertices,
-             const std::vector<uint32_t>& indices);
+    explicit Renderer(GLFWwindow* window);
     ~Renderer();
 
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
+
+    // World geometry. Meshes are in chunk-local space; the chunk's position
+    // comes from `coord`. Replacing/removing is safe while frames are in
+    // flight (old buffers are freed later). An empty mesh clears the chunk.
+    void setChunkMesh(const ChunkCoord& coord, const std::vector<Vertex>& vertices,
+                      const std::vector<uint32_t>& indices);
+    void removeChunkMesh(const ChunkCoord& coord);
+    const ChunkMeshes& chunkMeshes() const { return chunkMeshes_; }
 
     // Renders and presents one frame. `framebufferResized` is the flag set by
     // the GLFW resize callback; it is cleared once handled.
@@ -70,7 +77,7 @@ private:
     SwapChain swapChain_;
     Pipeline pipeline_;
     Texture texture_;
-    MeshBuffers mesh_;
+    ChunkMeshes chunkMeshes_;
     UniformBuffers uniforms_;
     FrameSync sync_;
 
@@ -78,4 +85,5 @@ private:
     std::vector<VkDescriptorSet> descriptorSets_;   // freed with the pool
     std::vector<VkCommandBuffer> commandBuffers_;   // freed with ctx_'s command pool
     uint32_t currentFrame_ = 0;
+    uint64_t frameCounter_ = 0; // frames submitted so far (drives deferred mesh destruction)
 };

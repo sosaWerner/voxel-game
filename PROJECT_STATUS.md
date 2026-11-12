@@ -12,5 +12,14 @@ Last updated: 2026-11-12 (branch `phase1-vma`, uncommitted)
 ## Baseline found
 The uploaded files and GitHub `main` ("first commit") were fully raw Vulkan. The "VulkanContext/Buffers converted, Texture mid-migration" state from the checklist was not present in either, so the migration was done from that baseline. If you have local converted files, diff them against this branch.
 
+## Phase 2a: per-chunk meshes: DONE (software Vulkan only)
+- `ChunkCoord` + `chunkOrigin()`; meshes stay in chunk-local space and the origin is added in the vertex shader via a 12-byte vertex-stage push constant (`ChunkPushConstants`).
+- `ChunkMeshes` (src/ChunkMeshes.*): one `MeshBuffers` per chunk. Replacing/removing a mesh parks the old one in a retired list; it is freed only when `frameCounter >= retiredAt + MAX_FRAMES_IN_FLIGHT`.
+- Empty meshes never allocate GPU buffers (and clear any previous mesh for that chunk).
+- Renderer API: `setChunkMesh`, `removeChunkMesh`; the Renderer no longer takes vertex/index vectors.
+- Test world in main.cpp: 3x3 platform chunks + one all-air chunk.
+- Verified on llvmpipe, validation ON: normal run, and a 600-frame Debug stress (replace one chunk every frame, cycle another through mesh/empty/removed): exit 0, no validation messages, retired list peaked at 6.
+- Caveat: deliberately freeing meshes early (no deferral) did NOT trigger validation errors on llvmpipe, so that stress test cannot prove the deferral is necessary. The safety argument is the fence reasoning in ChunkMeshes.h. Re-check on a real GPU.
+
 ## Next
-Phase 2a: chunk-origin push constant, per-chunk mesh registry with frame-in-flight-safe deferred destruction, empty-mesh handling.
+Phase 2b: neighbour-aware meshing (no internal faces at chunk borders), batched uploads (no per-mesh vkQueueWaitIdle).

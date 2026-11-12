@@ -8,16 +8,28 @@
 
 #include <exception>
 #include <iostream>
+#include <utility>
 #include <vector>
 
 int main() {
     // --- World data (CPU side) ---
-    std::vector<Vertex> vertices;
-    std::vector<uint32_t> indices;
-    Chunk testChunk = generateTestChunk();
-    generateChunkMesh(testChunk, vertices, indices);
-    std::cout << "Chunk mesh generated: " << vertices.size() << " vertices, "
-              << indices.size() << " indices.\n";
+    // Temporary test world: a 3x3 field of flat platforms, plus one all-air
+    // chunk above the middle to exercise the empty-mesh path (it must create
+    // no GPU buffers and draw nothing).
+    struct TestChunk { ChunkCoord coord; std::vector<Vertex> vertices; std::vector<uint32_t> indices; };
+    std::vector<TestChunk> world;
+    for (int cz = -1; cz <= 1; cz++) {
+        for (int cx = -1; cx <= 1; cx++) {
+            TestChunk t{ {cx, 0, cz}, {}, {} };
+            generateChunkMesh(generateTestChunk(), t.vertices, t.indices);
+            world.push_back(std::move(t));
+        }
+    }
+    {
+        TestChunk t{ {0, 1, 0}, {}, {} };
+        generateChunkMesh(Chunk{}, t.vertices, t.indices); // all air -> empty
+        world.push_back(std::move(t));
+    }
 
     // --- Window ---
     if (!glfwInit()) {
@@ -40,7 +52,12 @@ int main() {
     int exitCode = 0;
     try {
         // Scoped so the Renderer is fully destroyed BEFORE the window is.
-        Renderer renderer(window, vertices, indices);
+        Renderer renderer(window);
+        for (const TestChunk& t : world) {
+            renderer.setChunkMesh(t.coord, t.vertices, t.indices);
+        }
+        std::cout << "Chunks submitted: " << world.size() << ", with GPU meshes: "
+                  << renderer.chunkMeshes().meshCount() << "\n";
 
         double lastTime = glfwGetTime();
         while (!glfwWindowShouldClose(window)) {

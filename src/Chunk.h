@@ -20,6 +20,23 @@ struct Vertex {
 // solid for now (real block TYPES come later).
 constexpr int CHUNK_SIZE = 8;
 
+// Integer position of a chunk in the world grid (in chunks, not blocks).
+struct ChunkCoord {
+    int x = 0, y = 0, z = 0;
+    bool operator==(const ChunkCoord& o) const { return x == o.x && y == o.y && z == o.z; }
+    bool operator<(const ChunkCoord& o) const { // ordering for std::map
+        if (x != o.x) return x < o.x;
+        if (y != o.y) return y < o.y;
+        return z < o.z;
+    }
+};
+
+// World-space position of a chunk's min corner. Meshes are built in
+// chunk-LOCAL space (0..CHUNK_SIZE); this origin is added on the GPU.
+inline glm::vec3 chunkOrigin(const ChunkCoord& c) {
+    return glm::vec3(c.x, c.y, c.z) * static_cast<float>(CHUNK_SIZE);
+}
+
 struct Chunk {
     uint8_t blocks[CHUNK_SIZE][CHUNK_SIZE][CHUNK_SIZE] = {}; // zero-initialized = all air
 
