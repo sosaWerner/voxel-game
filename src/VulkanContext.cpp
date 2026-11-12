@@ -111,6 +111,7 @@ VulkanContext::VulkanContext(GLFWwindow* window) {
         createSurface(window);
         pickPhysicalDevice();
         createLogicalDevice();
+        createAllocator();
         createCommandPool();
     } catch (...) {
         cleanup(); // a constructor that throws never runs its destructor
@@ -125,6 +126,8 @@ void VulkanContext::cleanup() {
     // works no matter how far construction got.
     if (device != VK_NULL_HANDLE) {
         vkDestroyCommandPool(device, commandPool, nullptr);
+        // The allocator must go before the device it allocates from.
+        if (allocator != VK_NULL_HANDLE) vmaDestroyAllocator(allocator);
         vkDestroyDevice(device, nullptr);
     }
     if (instance != VK_NULL_HANDLE) {
@@ -132,6 +135,7 @@ void VulkanContext::cleanup() {
         vkDestroyInstance(instance, nullptr);
     }
     commandPool = VK_NULL_HANDLE;
+    allocator = VK_NULL_HANDLE;
     device = VK_NULL_HANDLE;
     surface = VK_NULL_HANDLE;
     instance = VK_NULL_HANDLE;
@@ -255,6 +259,18 @@ void VulkanContext::createLogicalDevice() {
     vkGetDeviceQueue(device, queueFamilies.presentFamily, 0, &presentQueue);
 }
 
+void VulkanContext::createAllocator() {
+    VmaAllocatorCreateInfo info{};
+    info.vulkanApiVersion = VK_API_VERSION_1_0; // matches appInfo.apiVersion
+    info.instance = instance;
+    info.physicalDevice = physicalDevice;
+    info.device = device;
+
+    if (vmaCreateAllocator(&info, &allocator) != VK_SUCCESS) {
+        throw std::runtime_error("Failed to create VMA allocator!");
+    }
+}
+
 void VulkanContext::createCommandPool() {
     VkCommandPoolCreateInfo poolInfo{};
     poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
@@ -264,17 +280,4 @@ void VulkanContext::createCommandPool() {
     if (vkCreateCommandPool(device, &poolInfo, nullptr, &commandPool) != VK_SUCCESS) {
         throw std::runtime_error("Failed to create command pool!");
     }
-}
-
-uint32_t VulkanContext::findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties) const {
-    VkPhysicalDeviceMemoryProperties memProperties;
-    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
-
-    for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++) {
-        if ((typeFilter & (1u << i)) &&
-            (memProperties.memoryTypes[i].propertyFlags & properties) == properties) {
-            return i;
-        }
-    }
-    throw std::runtime_error("Failed to find suitable memory type!");
 }

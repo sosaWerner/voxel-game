@@ -158,22 +158,13 @@ void SwapChain::createDepthResources() {
     imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
     imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-    if (vkCreateImage(ctx_.device, &imageInfo, nullptr, &depthImage_) != VK_SUCCESS) {
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    allocInfo.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT; // big, resized often
+    if (vmaCreateImage(ctx_.allocator, &imageInfo, &allocInfo, &depthImage_, &depthAllocation_,
+                       nullptr) != VK_SUCCESS) {
         throw std::runtime_error("Failed to create depth image!");
     }
-
-    VkMemoryRequirements memReq;
-    vkGetImageMemoryRequirements(ctx_.device, depthImage_, &memReq);
-
-    VkMemoryAllocateInfo allocInfo{};
-    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    allocInfo.allocationSize = memReq.size;
-    allocInfo.memoryTypeIndex = ctx_.findMemoryType(memReq.memoryTypeBits,
-                                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (vkAllocateMemory(ctx_.device, &allocInfo, nullptr, &depthImageMemory_) != VK_SUCCESS) {
-        throw std::runtime_error("Failed to allocate depth image memory!");
-    }
-    vkBindImageMemory(ctx_.device, depthImage_, depthImageMemory_, 0);
 
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -216,15 +207,14 @@ void SwapChain::cleanup() {
     // Every vkDestroy* below accepts VK_NULL_HANDLE, so this is safe however
     // far create() got before it threw.
     vkDestroyImageView(ctx_.device, depthImageView_, nullptr);
-    vkDestroyImage(ctx_.device, depthImage_, nullptr);
-    vkFreeMemory(ctx_.device, depthImageMemory_, nullptr);
+    if (depthImage_ != VK_NULL_HANDLE) vmaDestroyImage(ctx_.allocator, depthImage_, depthAllocation_);
     for (auto fb : framebuffers_) vkDestroyFramebuffer(ctx_.device, fb, nullptr);
     for (auto iv : imageViews_)   vkDestroyImageView(ctx_.device, iv, nullptr);
     vkDestroySwapchainKHR(ctx_.device, swapChain_, nullptr);
 
     depthImageView_ = VK_NULL_HANDLE;
     depthImage_ = VK_NULL_HANDLE;
-    depthImageMemory_ = VK_NULL_HANDLE;
+    depthAllocation_ = VK_NULL_HANDLE;
     framebuffers_.clear();
     imageViews_.clear();
     images_.clear();

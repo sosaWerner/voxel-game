@@ -8,13 +8,22 @@
 #include "VulkanContext.h"
 #include <vector>
 
-// RAII owner of a VkBuffer + its VkDeviceMemory. Move-only: it frees the
-// GPU memory when it goes out of scope, so it can never be forgotten.
+// Where a buffer's memory should live. VMA picks the actual memory type.
+enum class BufferMemory {
+    DeviceLocal, // GPU-only, fastest to read; fill it via a staging copy
+    HostMapped   // CPU-writable and persistently mapped (staging, uniforms)
+};
+
+// RAII owner of a VkBuffer + its VmaAllocation. Move-only: it frees the GPU
+// memory when it goes out of scope. It must be destroyed BEFORE the
+// VulkanContext that owns the VmaAllocator.
 class Buffer {
 public:
     Buffer() = default;
-    Buffer(VkDevice device, VkBuffer buffer, VkDeviceMemory memory, VkDeviceSize size)
-        : device_(device), buffer_(buffer), memory_(memory), size_(size) {}
+    Buffer(VmaAllocator allocator, VkBuffer buffer, VmaAllocation allocation,
+           VkDeviceSize size, void* mapped)
+        : allocator_(allocator), buffer_(buffer), allocation_(allocation),
+          size_(size), mapped_(mapped) {}
     ~Buffer() { destroy(); }
 
     Buffer(const Buffer&) = delete;
@@ -26,23 +35,29 @@ public:
     }
 
     VkBuffer handle() const { return buffer_; }
-    VkDeviceMemory memory() const { return memory_; }
     VkDeviceSize size() const { return size_; }
+
+    // Persistent CPU pointer; non-null only for BufferMemory::HostMapped.
+    void* mapped() const { return mapped_; }
+
+    // Copies `bytes` of `data` into a HostMapped buffer (at `offset`) and
+    // flushes, so it is also correct on non-coherent memory.
+    void write(const void* data, VkDeviceSize bytes, VkDeviceSize offset = 0);
 
 private:
     void destroy();
     void swap(Buffer& other) noexcept;
 
-    VkDevice device_ = VK_NULL_HANDLE;
+    VmaAllocator allocator_ = VK_NULL_HANDLE;
     VkBuffer buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory memory_ = VK_NULL_HANDLE;
+    VmaAllocation allocation_ = VK_NULL_HANDLE;
     VkDeviceSize size_ = 0;
+    void* mapped_ = nullptr;
 };
 
-// THE generic buffer creator: create buffer -> query requirements -> pick
-// memory type -> allocate -> bind. Everything below is built on this.
+// THE generic buffer creator; everything below is built on it.
 Buffer createBuffer(const VulkanContext& ctx, VkDeviceSize size,
-                    VkBufferUsageFlags usage, VkMemoryPropertyFlags properties);
+                    VkBufferUsageFlags usage, BufferMemory memory);
 
 // One-shot command buffers for setup-time transfers (blocks until done).
 VkCommandBuffer beginSingleTimeCommands(const VulkanContext& ctx);
@@ -92,5 +107,4 @@ public:
 
 private:
     std::vector<Buffer> buffers_;
-    std::vector<void*> mapped_; // stays mapped for the buffer's whole life
 };

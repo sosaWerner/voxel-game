@@ -6,6 +6,7 @@
 #include "Texture.h"
 #include "Buffers.h"
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 
 namespace {
@@ -57,7 +58,10 @@ Texture::Texture(const VulkanContext& ctx, const std::string& path) : ctx_(ctx) 
     try {
         // --- 1. Load pixels from disk (CPU memory) ---
         int texWidth, texHeight, texChannels;
-        stbi_uc* pixels = stbi_load(path.c_str(), &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
+        // unique_ptr so the pixels are freed even if a later step throws.
+        std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
+            stbi_load(path.c_str(), &texWidth, &texHeight, &texChannels, STBI_rgb_alpha),
+            &stbi_image_free);
         if (!pixels) {
             throw std::runtime_error("Failed to load texture image: " + path);
         }
@@ -66,12 +70,9 @@ Texture::Texture(const VulkanContext& ctx, const std::string& path) : ctx_(ctx) 
         // --- 2. Copy them into a CPU-visible staging buffer ---
         // (frees itself at the end of this scope)
         Buffer staging = createBuffer(ctx_, imageSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        void* data;
-        vkMapMemory(ctx_.device, staging.memory(), 0, imageSize, 0, &data);
-        std::memcpy(data, pixels, static_cast<size_t>(imageSize));
-        vkUnmapMemory(ctx_.device, staging.memory());
-        stbi_image_free(pixels);
+                                      BufferMemory::HostMapped);
+        staging.write(pixels.get(), imageSize);
+        pixels.reset();
 
         // --- 3. Create the GPU-side image ---
         VkImageCreateInfo imageInfo{};
@@ -87,22 +88,12 @@ Texture::Texture(const VulkanContext& ctx, const std::string& path) : ctx_(ctx) 
         imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
         imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-        if (vkCreateImage(ctx_.device, &imageInfo, nullptr, &image_) != VK_SUCCESS) {
+        VmaAllocationCreateInfo allocInfo{};
+        allocInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        if (vmaCreateImage(ctx_.allocator, &imageInfo, &allocInfo, &image_, &allocation_,
+                           nullptr) != VK_SUCCESS) {
             throw std::runtime_error("Failed to create texture image!");
         }
-
-        VkMemoryRequirements memReq;
-        vkGetImageMemoryRequirements(ctx_.device, image_, &memReq);
-
-        VkMemoryAllocateInfo allocInfo{};
-        allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-        allocInfo.allocationSize = memReq.size;
-        allocInfo.memoryTypeIndex = ctx_.findMemoryType(memReq.memoryTypeBits,
-                                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        if (vkAllocateMemory(ctx_.device, &allocInfo, nullptr, &memory_) != VK_SUCCESS) {
-            throw std::runtime_error("Failed to allocate texture image memory!");
-        }
-        vkBindImageMemory(ctx_.device, image_, memory_, 0);
 
         // --- 4. Transition -> copy -> transition, in ONE submit ---
         // (the original submitted three separate command buffers and waited
@@ -174,10 +165,9 @@ Texture::~Texture() { cleanup(); }
 void Texture::cleanup() {
     vkDestroySampler(ctx_.device, sampler_, nullptr);
     vkDestroyImageView(ctx_.device, view_, nullptr);
-    vkDestroyImage(ctx_.device, image_, nullptr);
-    vkFreeMemory(ctx_.device, memory_, nullptr);
+    if (image_ != VK_NULL_HANDLE) vmaDestroyImage(ctx_.allocator, image_, allocation_);
     sampler_ = VK_NULL_HANDLE;
     view_ = VK_NULL_HANDLE;
     image_ = VK_NULL_HANDLE;
-    memory_ = VK_NULL_HANDLE;
+    allocation_ = VK_NULL_HANDLE;
 }

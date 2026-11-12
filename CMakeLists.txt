@@ -17,6 +17,7 @@ option(VOXEL_VALIDATION "Enable Vulkan validation layers" ON)
 find_package(Vulkan REQUIRED)
 find_package(glfw3 REQUIRED)
 find_package(glm REQUIRED)
+find_package(Threads REQUIRED) # needed by the upcoming ThreadPool / ChunkManager
 
 # glslc compiles the shaders to SPIR-V automatically on every build.
 find_program(GLSLC glslc REQUIRED)
@@ -50,11 +51,15 @@ add_executable(voxel_game
     src/Texture.cpp
     src/Camera.cpp
     src/Chunk.cpp
+    src/VmaImpl.cpp
     src/Renderer.cpp
 )
 add_dependencies(voxel_game Shaders)
-target_link_libraries(voxel_game Vulkan::Vulkan glfw glm::glm)
-target_include_directories(voxel_game PRIVATE external src)
+target_link_libraries(voxel_game Vulkan::Vulkan glfw glm::glm Threads::Threads)
+# external/ holds the vendored single-header libs (stb_image, VMA). SYSTEM
+# keeps their warnings out of our -Wall -Wextra output.
+target_include_directories(voxel_game SYSTEM PRIVATE external)
+target_include_directories(voxel_game PRIVATE src)
 target_compile_definitions(voxel_game PRIVATE
     SHADER_DIR="${CMAKE_BINARY_DIR}/shaders/"
     ASSET_DIR="${CMAKE_SOURCE_DIR}/assets/textures/blocks/"
