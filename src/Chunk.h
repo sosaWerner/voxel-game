@@ -10,14 +10,16 @@ struct Vertex {
     glm::vec3 pos;
     glm::vec3 color;
     glm::vec2 uv;
+    uint32_t layer; // block texture array layer (see Blocks.h)
 
     // Tells the pipeline how to read one Vertex out of the vertex buffer.
     static VkVertexInputBindingDescription getBindingDescription();
-    static std::array<VkVertexInputAttributeDescription, 3> getAttributeDescriptions();
+    static std::array<VkVertexInputAttributeDescription, 4> getAttributeDescriptions();
 };
+static_assert(sizeof(Vertex) == 36, "Vertex layout changed: update getAttributeDescriptions and the shader");
 
-// A chunk is a fixed-size 3D grid of block IDs. 0 = air, anything else =
-// solid for now (real block TYPES come later).
+// A chunk is a fixed-size 3D grid of block IDs (see Blocks.h). 0 = air,
+// anything else is solid and picks its textures from the block registry.
 constexpr int CHUNK_SIZE = 8;
 
 // Integer position of a chunk in the world grid (in chunks, not blocks).
@@ -49,7 +51,7 @@ struct Chunk {
 };
 
 // Temporary test data: a flat 8x8 platform, one block thick.
-Chunk generateTestChunk();
+Chunk generateTestChunk(const ChunkCoord& coord);
 
 // Emits a quad for each block face whose neighbour is NOT solid (face
 // culling). Clears and refills outVertices / outIndices.

@@ -42,6 +42,9 @@ public:
     // GPU memory allocator. Created right after the device, destroyed right
     // before it, so every Buffer/Texture/depth image must die before ctx.
     VmaAllocator     allocator      = VK_NULL_HANDLE;
+    // Anisotropic filtering strength actually enabled on the device
+    // (1.0 = unsupported/off). Samplers use this instead of assuming support.
+    float            maxAnisotropy  = 1.0f;
     QueueFamilyIndices queueFamilies;
 
 private:

@@ -21,7 +21,7 @@ int main() {
     for (int cz = -1; cz <= 1; cz++) {
         for (int cx = -1; cx <= 1; cx++) {
             TestChunk t{ {cx, 0, cz}, {}, {} };
-            generateChunkMesh(generateTestChunk(), t.vertices, t.indices);
+            generateChunkMesh(generateTestChunk(t.coord), t.vertices, t.indices);
             world.push_back(std::move(t));
         }
     }

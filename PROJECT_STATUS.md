@@ -23,3 +23,10 @@ The uploaded files and GitHub `main` ("first commit") were fully raw Vulkan. The
 
 ## Next
 Phase 2b: neighbour-aware meshing (no internal faces at chunk borders), batched uploads (no per-mesh vkQueueWaitIdle).
+
+## Block texture array: IMPLEMENTED (software Vulkan only; uncommitted work on branch `block-texture-array`)
+- 13 block tiles from Kenney textures in a 64x64 `sampler2DArray` with CPU mipmaps; per-vertex layer index.
+- Grass side tile is built at load time (dirt + ragged grass fringe).
+- Verified: Release+Debug build, 0 validation errors, clean 200-frame shutdown, screenshots correct on lavapipe.
+- Not verified: real GPU, window resize, performance.
+- Demo content isolated: see `docs/isolated/LUMBERJACK_QUARANTINE.md`; adopted tech: `docs/LUMBERJACK_ADOPTED.md`.
