@@ -9,7 +9,7 @@
 #include "ChunkMeshes.h"
 #include "Pipeline.h"
 #include "SwapChain.h"
-#include "Texture.h"
+#include "TextureArray.h"
 #include "VulkanContext.h"
 #include <vector>
 
@@ -76,7 +76,7 @@ private:
     VulkanContext ctx_;
     SwapChain swapChain_;
     Pipeline pipeline_;
-    Texture texture_;
+    TextureArray blockTextures_;
     ChunkMeshes chunkMeshes_;
     UniformBuffers uniforms_;
     FrameSync sync_;

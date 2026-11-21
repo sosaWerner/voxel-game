@@ -48,7 +48,8 @@ add_executable(voxel_game
     src/SwapChain.cpp
     src/Pipeline.cpp
     src/Buffers.cpp
-    src/Texture.cpp
+    src/TextureArray.cpp
+    src/Blocks.cpp
     src/Camera.cpp
     src/Chunk.cpp
     src/ChunkMeshes.cpp

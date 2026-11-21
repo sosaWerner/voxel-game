@@ -12,3 +12,11 @@
 - Deferred destruction keyed on a monotonically increasing submitted-frame counter, not on fences per mesh: a mesh retired at frame N is freed at frame >= N + MAX_FRAMES_IN_FLIGHT (conservative by one frame).
 - New mesh is built before the old one is retired, so a failed upload leaves the chunk unchanged.
 - Empty meshes: the registry treats them as "no mesh"; `MeshBuffers` still throws on empty as an invariant check.
+
+## Block texture array
+- One `sampler2DArray`, 64x64 layers, mip chain generated on CPU in linear light; NEAREST mag / LINEAR min+mip, anisotropy up to 8 if supported.
+- Layer index is a `uint32` vertex attribute passed `flat` to the fragment shader (vertex is 36 bytes).
+- Side faces flip V (image row 0 is the top).
+- Grass-side tile is composed at load: Kenney `*_overlay` tiles are full-tile frames and unusable for this.
+- Layer count must stay <= `maxImageArrayLayers` (guaranteed >= 256).
+- Textures are Kenney CC0.

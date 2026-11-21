@@ -1,5 +1,6 @@
 #include "VulkanContext.h"
 
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
@@ -241,7 +242,16 @@ void VulkanContext::createLogicalDevice() {
         queueInfos.push_back(info);
     }
 
+    // Ask for anisotropic filtering only if the GPU has it.
+    VkPhysicalDeviceFeatures supported{};
+    vkGetPhysicalDeviceFeatures(physicalDevice, &supported);
     VkPhysicalDeviceFeatures features{};
+    if (supported.samplerAnisotropy) {
+        VkPhysicalDeviceProperties props;
+        vkGetPhysicalDeviceProperties(physicalDevice, &props);
+        features.samplerAnisotropy = VK_TRUE;
+        maxAnisotropy = std::fmin(8.0f, props.limits.maxSamplerAnisotropy);
+    }
 
     VkDeviceCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;

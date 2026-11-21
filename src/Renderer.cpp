@@ -70,7 +70,7 @@ Renderer::Renderer(GLFWwindow* window)
       ctx_(window),
       swapChain_(ctx_, window),
       pipeline_(ctx_, swapChain_.imageFormat(), swapChain_.depthFormat()),
-      texture_(ctx_, std::string(ASSET_DIR) + "floor_ground_grass.png"),
+      blockTextures_(ctx_, ASSET_DIR),
       chunkMeshes_(ctx_),
       uniforms_(ctx_),
       sync_(ctx_.device, swapChain_.imageCount()) {
@@ -141,8 +141,8 @@ void Renderer::createDescriptorSets() {
     // The texture is the same for every frame, so describe it once.
     VkDescriptorImageInfo imageInfo{};
     imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    imageInfo.imageView = texture_.view();
-    imageInfo.sampler = texture_.sampler();
+    imageInfo.imageView = blockTextures_.view();
+    imageInfo.sampler = blockTextures_.sampler();
 
     for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
         VkDescriptorBufferInfo bufferInfo{};
