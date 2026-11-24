@@ -30,3 +30,19 @@ Phase 2b: neighbour-aware meshing (no internal faces at chunk borders), batched 
 - Verified: Release+Debug build, 0 validation errors, clean 200-frame shutdown, screenshots correct on lavapipe.
 - Not verified: real GPU, window resize, performance.
 - Demo content isolated: see `docs/isolated/LUMBERJACK_QUARANTINE.md`; adopted tech: `docs/LUMBERJACK_ADOPTED.md`.
+
+## Phase 2b: neighbour-aware meshing: DONE (software Vulkan + headless tests)
+- Mesher works on `PaddedBlocks` (chunk + 1-block border from neighbours): faces between touching chunks are gone, so the chunk-border seams are fixed.
+- Baked shading: per-face directional factor x per-vertex ambient occlusion, quads split along the better diagonal. Constant `kBakedShading` in Chunk.cpp turns it off.
+- Frustum culling per chunk (Frustum.h), drawn count shown in the window title.
+- Batched uploads: `ChunkMeshes::setBatch` uses one staging buffer and one submit/wait per frame (was one wait per buffer). Still a queue wait; fine for now.
+
+## Phase 2c: ThreadPool + ChunkManager: DONE (software Vulkan + headless tests)
+- Chunks stream around the camera (radius 6, y 0..1). Generation and meshing run on worker threads; only the main thread touches chunks and the GPU.
+- Tickets drop stale results (unloaded/reloaded/changed chunks). Neighbour changes remesh affected chunks; the old GPU mesh stays until the new one is ready.
+- Nearest-first dispatch, in-flight limit, per-frame upload budget (8).
+- Tests (`voxel_tests`): mesher unit tests; streaming with out-of-order jobs, movement and teleports; every interior mesh equals a single-thread reference; shutdown with jobs in flight x60; throwing generator. Passed in Release, AddressSanitizer and ThreadSanitizer builds.
+- Not verified: real GPU, performance numbers (sandbox has 2 cores), window resize.
+
+## Next
+Procedural world (noise, biomes, water, trees) with the hybrid smooth-terrain plan in `docs/SMOOTH_TERRAIN_PLAN.md`, then player physics and block editing.

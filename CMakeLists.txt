@@ -42,6 +42,14 @@ endforeach()
 
 add_custom_target(Shaders DEPENDS ${SPIRV_BINARY_FILES})
 
+# Optional sanitizers for finding memory errors / data races:
+#   cmake -DVOXEL_SANITIZE=address ..   or   -DVOXEL_SANITIZE=thread ..
+set(VOXEL_SANITIZE "" CACHE STRING "address, thread or empty")
+if(VOXEL_SANITIZE)
+    add_compile_options(-fsanitize=${VOXEL_SANITIZE} -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=${VOXEL_SANITIZE})
+endif()
+
 add_executable(voxel_game
     src/main.cpp
     src/VulkanContext.cpp
@@ -53,10 +61,12 @@ add_executable(voxel_game
     src/Camera.cpp
     src/Chunk.cpp
     src/ChunkMeshes.cpp
+    src/ChunkManager.cpp
     src/VmaImpl.cpp
     src/Renderer.cpp
 )
 add_dependencies(voxel_game Shaders)
+
 target_link_libraries(voxel_game Vulkan::Vulkan glfw glm::glm Threads::Threads)
 # external/ holds the vendored single-header libs (stb_image, VMA). SYSTEM
 # keeps their warnings out of our -Wall -Wextra output.
@@ -71,4 +81,18 @@ if(VOXEL_VALIDATION)
 endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(voxel_game PRIVATE -Wall -Wextra)
+endif()
+
+# Headless tests (mesher + ChunkManager threading). No window or GPU needed.
+option(VOXEL_TESTS "Build headless tests" ON)
+if(VOXEL_TESTS)
+    add_executable(voxel_tests
+        tests/voxel_tests.cpp src/Chunk.cpp src/Blocks.cpp src/ChunkManager.cpp)
+    target_link_libraries(voxel_tests Vulkan::Vulkan glfw glm::glm Threads::Threads)
+    target_include_directories(voxel_tests PRIVATE src)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(voxel_tests PRIVATE -Wall -Wextra)
+    endif()
+    enable_testing()
+    add_test(NAME voxel_tests COMMAND voxel_tests)
 endif()

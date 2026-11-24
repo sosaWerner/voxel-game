@@ -16,6 +16,7 @@
 #pragma once
 #include "Buffers.h"
 #include "Chunk.h"
+#include "Frustum.h"
 #include "VulkanContext.h"
 #include <map>
 #include <vector>
@@ -29,6 +30,11 @@ public:
     void set(const ChunkCoord& coord, const std::vector<Vertex>& vertices,
              const std::vector<uint32_t>& indices, uint64_t frame);
 
+    // Uploads many meshes with ONE staging buffer and ONE queue submit/wait
+    // (instead of one stall per buffer). Empty updates remove the chunk's mesh.
+    // All-or-nothing: if any GPU allocation throws, no chunk is changed.
+    void setBatch(std::vector<MeshUpdate>& updates, uint64_t frame);
+
     // Drops the chunk's mesh (retired, not destroyed immediately).
     void remove(const ChunkCoord& coord, uint64_t frame);
 
@@ -36,8 +42,9 @@ public:
     void collectRetired(uint64_t frame);
 
     // Records one indexed draw per non-empty chunk (pipeline + descriptor
-    // sets must already be bound). Pushes each chunk's origin.
-    void draw(VkCommandBuffer cmd, VkPipelineLayout layout) const;
+    // sets must already be bound). Pushes each chunk's origin. Chunks entirely
+    // outside `frustum` are skipped. Returns how many were drawn.
+    uint32_t draw(VkCommandBuffer cmd, VkPipelineLayout layout, const Frustum& frustum) const;
 
     size_t meshCount() const { return meshes_.size(); }
     size_t retiredCount() const { return retired_.size(); }

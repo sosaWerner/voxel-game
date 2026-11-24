@@ -7,6 +7,7 @@
 #include "Camera.h"
 #include "Chunk.h"
 #include "ChunkMeshes.h"
+#include "Frustum.h"
 #include "Pipeline.h"
 #include "SwapChain.h"
 #include "TextureArray.h"
@@ -56,6 +57,12 @@ public:
     void setChunkMesh(const ChunkCoord& coord, const std::vector<Vertex>& vertices,
                       const std::vector<uint32_t>& indices);
     void removeChunkMesh(const ChunkCoord& coord);
+
+    // Batched version: one staging buffer and one GPU wait for all updates.
+    // Empty updates remove that chunk's mesh. `updates` is consumed.
+    void applyMeshUpdates(std::vector<MeshUpdate>& updates);
+    uint64_t frameCount() const { return frameCounter_; }
+    uint32_t lastDrawnChunks() const { return lastDrawnChunks_; } // after frustum culling
     const ChunkMeshes& chunkMeshes() const { return chunkMeshes_; }
 
     // Renders and presents one frame. `framebufferResized` is the flag set by
@@ -85,5 +92,7 @@ private:
     std::vector<VkDescriptorSet> descriptorSets_;   // freed with the pool
     std::vector<VkCommandBuffer> commandBuffers_;   // freed with ctx_'s command pool
     uint32_t currentFrame_ = 0;
+    Frustum frustum_;               // from the latest camera, used when recording draws
+    uint32_t lastDrawnChunks_ = 0;
     uint64_t frameCounter_ = 0; // frames submitted so far (drives deferred mesh destruction)
 };
