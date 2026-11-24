@@ -6,6 +6,7 @@
 #include "Common.h"
 #include "Chunk.h"
 #include "VulkanContext.h"
+#include <utility>
 #include <vector>
 
 // Where a buffer's memory should live. VMA picks the actual memory type.
@@ -80,6 +81,10 @@ public:
     VkBuffer vertexBuffer() const { return vertex_.handle(); }
     VkBuffer indexBuffer() const { return index_.handle(); }
     uint32_t indexCount() const { return indexCount_; }
+
+    // Wraps buffers that were already created and filled (batched uploads).
+    MeshBuffers(Buffer vertex, Buffer index, uint32_t indexCount)
+        : vertex_(std::move(vertex)), index_(std::move(index)), indexCount_(indexCount) {}
 
 private:
     Buffer vertex_;

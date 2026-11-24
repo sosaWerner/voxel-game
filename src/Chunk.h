@@ -4,6 +4,7 @@
 #pragma once
 #include "Common.h"
 #include <array>
+#include <cstring>
 #include <vector>
 
 struct Vertex {
@@ -48,13 +49,58 @@ struct Chunk {
         }
         return blocks[x][y][z] != 0;
     }
+
+    bool isEmpty() const {
+        const uint8_t* p = &blocks[0][0][0];
+        for (int i = 0; i < CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE; i++) if (p[i]) return false;
+        return true;
+    }
 };
 
-// Temporary test data: a flat 8x8 platform, one block thick.
+// A chunk plus a one-block border copied from its neighbours, so the mesher can
+// decide face visibility and ambient occlusion across chunk edges without ever
+// touching another Chunk. It is a self-contained value (about 1 KB): a worker
+// thread can own a copy while the live chunks keep changing (Phase 2c).
+constexpr int PAD_SIZE = CHUNK_SIZE + 2;
+struct PaddedBlocks {
+    uint8_t b[PAD_SIZE][PAD_SIZE][PAD_SIZE] = {}; // index = local coordinate + 1
+
+    // Local coordinates, valid from -1 to CHUNK_SIZE inclusive.
+    uint8_t at(int x, int y, int z) const { return b[x + 1][y + 1][z + 1]; }
+    bool solid(int x, int y, int z) const { return at(x, y, z) != 0; }
+};
+
+// Index into the 27-entry neighbourhood array used by fillPadded: offset
+// (dx,dy,dz) in chunks, each -1..1. The centre chunk is index 13.
+inline int neighbourIndex(int dx, int dy, int dz) { return (dx + 1) + 3 * (dy + 1) + 9 * (dz + 1); }
+
+// Builds the padded copy. `hood[neighbourIndex(dx,dy,dz)]` is the chunk at that
+// offset from the centre, or nullptr (treated as air). Missing neighbours at
+// the edge of the loaded world therefore produce real outer faces.
+void fillPadded(PaddedBlocks& out, const Chunk* const hood[27]);
+
+// Temporary test data: flat ground (stone, dirt, grass) with a cottage in
+// chunk (0,0,0) and a block showcase in (1,0,0). Chunks with y != 0 are air.
 Chunk generateTestChunk(const ChunkCoord& coord);
 
-// Emits a quad for each block face whose neighbour is NOT solid (face
-// culling). Clears and refills outVertices / outIndices.
+// Emits a quad for each block face that is not hidden by a solid neighbour,
+// including neighbours in the padding. Each vertex colour carries baked shading:
+// a per-face directional factor times a per-vertex ambient-occlusion factor,
+// and quads are split along the better diagonal so AO doesn't show seams.
+// Clears and refills outVertices / outIndices.
+void generateChunkMesh(const PaddedBlocks& blocks,
+                       std::vector<Vertex>& outVertices,
+                       std::vector<uint32_t>& outIndices);
+
+// One chunk's freshly built CPU mesh, waiting to be uploaded. An empty mesh
+// means "this chunk now has nothing to draw".
+struct MeshUpdate {
+    ChunkCoord coord;
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+};
+
+// Convenience for a lone chunk (all neighbours treated as air).
 void generateChunkMesh(const Chunk& chunk,
                        std::vector<Vertex>& outVertices,
                        std::vector<uint32_t>& outIndices);

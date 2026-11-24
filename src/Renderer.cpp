@@ -106,6 +106,10 @@ void Renderer::removeChunkMesh(const ChunkCoord& coord) {
     chunkMeshes_.remove(coord, frameCounter_);
 }
 
+void Renderer::applyMeshUpdates(std::vector<MeshUpdate>& updates) {
+    chunkMeshes_.setBatch(updates, frameCounter_);
+}
+
 void Renderer::createDescriptorSets() {
     // --- Pool: where descriptor sets get allocated from ---
     std::array<VkDescriptorPoolSize, 2> poolSizes{};
@@ -200,6 +204,7 @@ void Renderer::updateUniformBuffer(const Camera& camera) {
         extent.width / static_cast<float>(extent.height), 0.1f, 100.0f);
     ubo.proj[1][1] *= -1; // GLM is OpenGL-style (Y up); Vulkan's clip-space Y points down
 
+    frustum_ = Frustum(ubo.proj * ubo.view);
     uniforms_.update(currentFrame_, ubo);
 }
 
@@ -246,7 +251,7 @@ void Renderer::recordCommandBuffer(VkCommandBuffer cmd, uint32_t imageIndex) {
     scissor.extent = extent;
     vkCmdSetScissor(cmd, 0, 1, &scissor);
 
-    chunkMeshes_.draw(cmd, pipeline_.layout()); // one push constant + draw per chunk
+    lastDrawnChunks_ = chunkMeshes_.draw(cmd, pipeline_.layout(), frustum_); // frustum-culled
     vkCmdEndRenderPass(cmd);
 
     if (vkEndCommandBuffer(cmd) != VK_SUCCESS) {

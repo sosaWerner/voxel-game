@@ -20,3 +20,16 @@
 - Grass-side tile is composed at load: Kenney `*_overlay` tiles are full-tile frames and unusable for this.
 - Layer count must stay <= `maxImageArrayLayers` (guaranteed >= 256).
 - Textures are Kenney CC0.
+
+## Neighbour-aware meshing (Phase 2b)
+- The mesher takes a `PaddedBlocks` value (10^3 bytes): the chunk plus a one-block border copied from the 26 neighbours. It never touches another chunk, so a worker can own a snapshot.
+- Ambient occlusion per vertex from the 3 blocks at each face corner (classic 0fps method); diagonal chosen to avoid AO seams. Baked into `Vertex.color`, so no vertex-format change.
+- Chunks with y != 0 are air in the test generator.
+
+## ChunkManager threading (Phase 2c)
+- Workers get inputs by value and return owned results through a mutex-protected queue shared via shared_ptr; they never see the chunk table.
+- A monotonically increasing ticket per request; results with a stale ticket are dropped. This replaces the demo's raw-pointer jobs.
+- Jobs are dispatched nearest-first from the main thread with an in-flight cap (2 x threads), so priority is decided at dispatch, not at enqueue.
+- Chunk meshing waits until every LOADED neighbour has its blocks; unloaded neighbours count as air. When a chunk's blocks arrive, already-meshed neighbours are invalidated and remeshed. Unloading does not remesh neighbours (hysteresis margin of 1 chunk).
+- ChunkManager is CPU-only; main() passes its output to the Renderer. ThreadPool is the last member so it is joined first.
+- Pool size: hardware threads - 1, at least 1.

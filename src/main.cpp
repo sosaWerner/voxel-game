@@ -4,33 +4,16 @@
 #include "Common.h"
 #include "Camera.h"
 #include "Chunk.h"
+#include "ChunkManager.h"
 #include "Renderer.h"
 
 #include <exception>
 #include <iostream>
+#include <string>
 #include <utility>
 #include <vector>
 
 int main() {
-    // --- World data (CPU side) ---
-    // Temporary test world: a 3x3 field of flat platforms, plus one all-air
-    // chunk above the middle to exercise the empty-mesh path (it must create
-    // no GPU buffers and draw nothing).
-    struct TestChunk { ChunkCoord coord; std::vector<Vertex> vertices; std::vector<uint32_t> indices; };
-    std::vector<TestChunk> world;
-    for (int cz = -1; cz <= 1; cz++) {
-        for (int cx = -1; cx <= 1; cx++) {
-            TestChunk t{ {cx, 0, cz}, {}, {} };
-            generateChunkMesh(generateTestChunk(t.coord), t.vertices, t.indices);
-            world.push_back(std::move(t));
-        }
-    }
-    {
-        TestChunk t{ {0, 1, 0}, {}, {} };
-        generateChunkMesh(Chunk{}, t.vertices, t.indices); // all air -> empty
-        world.push_back(std::move(t));
-    }
-
     // --- Window ---
     if (!glfwInit()) {
         std::cerr << "Failed to initialize GLFW\n";
@@ -53,11 +36,12 @@ int main() {
     try {
         // Scoped so the Renderer is fully destroyed BEFORE the window is.
         Renderer renderer(window);
-        for (const TestChunk& t : world) {
-            renderer.setChunkMesh(t.coord, t.vertices, t.indices);
-        }
-        std::cout << "Chunks submitted: " << world.size() << ", with GPU meshes: "
-                  << renderer.chunkMeshes().meshCount() << "\n";
+        // Chunks stream in around the camera on worker threads (Phase 2c).
+        // Everything that touches the GPU stays on this thread.
+        ChunkManager chunks([](const ChunkCoord& c) { return generateTestChunk(c); });
+        std::cout << "Chunk workers: " << chunks.threadCount() << "\n";
+        ChunkManager::Output chunkOut;
+        double titleTimer = 0.0;
 
         double lastTime = glfwGetTime();
         while (!glfwWindowShouldClose(window)) {
@@ -67,7 +51,24 @@ int main() {
 
             glfwPollEvents();
             processInput(window, inputState.camera, deltaTime);
+
+            chunks.update(inputState.camera.position, chunkOut);
+            for (const ChunkCoord& c : chunkOut.removed) renderer.removeChunkMesh(c);
+            if (!chunkOut.uploads.empty()) renderer.applyMeshUpdates(chunkOut.uploads); // one batched upload
+            chunkOut.removed.clear();
+            chunkOut.uploads.clear();
+
             renderer.drawFrame(inputState.camera, inputState.framebufferResized);
+
+            titleTimer += deltaTime;
+            if (titleTimer >= 0.5) {
+                titleTimer = 0.0;
+                const ChunkManagerStats st = chunks.stats();
+                glfwSetWindowTitle(window, ("Voxel Game | chunks " + std::to_string(st.loaded) +
+                    " | meshes " + std::to_string(renderer.chunkMeshes().meshCount()) +
+                    " | drawn " + std::to_string(renderer.lastDrawnChunks()) +
+                    " | in flight " + std::to_string(st.inFlight)).c_str());
+            }
         }
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << "\n";
