@@ -201,7 +201,7 @@ void Renderer::updateUniformBuffer(const Camera& camera) {
     ubo.model = glm::mat4(1.0f);
     ubo.view = camera.getViewMatrix();
     ubo.proj = glm::perspective(glm::radians(45.0f),
-        extent.width / static_cast<float>(extent.height), 0.1f, 100.0f);
+        extent.width / static_cast<float>(extent.height), 0.1f, 300.0f);
     ubo.proj[1][1] *= -1; // GLM is OpenGL-style (Y up); Vulkan's clip-space Y points down
 
     frustum_ = Frustum(ubo.proj * ubo.view);

@@ -6,14 +6,32 @@
 #include "Chunk.h"
 #include "ChunkManager.h"
 #include "Renderer.h"
+#include "WorldGen.h"
 
+#include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <iostream>
+#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
 
-int main() {
+// Optional command line (handy for testing and screenshots):
+//   --seed N                      world seed
+//   --cam x,y,z,yaw,pitch         start the camera there
+int main(int argc, char** argv) {
+    uint64_t seed = 1337;
+    bool haveCam = false;
+    float camv[5] = {};
+    for (int i = 1; i < argc; i++) {
+        if (!std::strcmp(argv[i], "--seed") && i + 1 < argc) seed = std::strtoull(argv[++i], nullptr, 10);
+        else if (!std::strcmp(argv[i], "--cam") && i + 1 < argc) {
+            haveCam = std::sscanf(argv[++i], "%f,%f,%f,%f,%f", &camv[0], &camv[1], &camv[2], &camv[3], &camv[4]) == 5;
+        }
+    }
+    const TerrainGenerator terrain(seed);
+
     // --- Window ---
     if (!glfwInit()) {
         std::cerr << "Failed to initialize GLFW\n";
@@ -29,6 +47,14 @@ int main() {
     }
 
     InputState inputState{};
+    // Start above the ground at the origin, looking out over the land.
+    inputState.camera.position = glm::vec3(0.5f, static_cast<float>(terrain.heightAt(0, 0)) + 14.0f, 0.5f);
+    inputState.camera.pitch = -20.0f;
+    if (haveCam) {
+        inputState.camera.position = glm::vec3(camv[0], camv[1], camv[2]);
+        inputState.camera.yaw = camv[3];
+        inputState.camera.pitch = camv[4];
+    }
     setupInput(window, inputState);
 
     // --- Run ---
@@ -38,7 +64,12 @@ int main() {
         Renderer renderer(window);
         // Chunks stream in around the camera on worker threads (Phase 2c).
         // Everything that touches the GPU stays on this thread.
-        ChunkManager chunks([](const ChunkCoord& c) { return generateTestChunk(c); });
+        ChunkManagerConfig cfg;
+        cfg.radius = 10;            // 80 blocks of view
+        cfg.yMin = 0; cfg.yMax = 7; // world is 64 blocks tall for now
+        cfg.maxUploadsPerFrame = 16;
+        std::cout << "World seed: " << seed << "\n";
+        ChunkManager chunks([&terrain](const ChunkCoord& c) { return terrain.generate(c); }, cfg);
         std::cout << "Chunk workers: " << chunks.threadCount() << "\n";
         ChunkManager::Output chunkOut;
         double titleTimer = 0.0;

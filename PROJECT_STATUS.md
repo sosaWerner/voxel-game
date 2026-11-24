@@ -44,5 +44,13 @@ Phase 2b: neighbour-aware meshing (no internal faces at chunk borders), batched 
 - Tests (`voxel_tests`): mesher unit tests; streaming with out-of-order jobs, movement and teleports; every interior mesh equals a single-thread reference; shutdown with jobs in flight x60; throwing generator. Passed in Release, AddressSanitizer and ThreadSanitizer builds.
 - Not verified: real GPU, performance numbers (sandbox has 2 cores), window resize.
 
+## Procedural ground: IMPLEMENTED (branch `phase3-worldgen`; software Vulkan + headless tests)
+- Landforms: lowlands, rolling hills, foothills, mountain ranges, craters, desert/shore sand, bare rock on peaks and cliffs. See `docs/WORLDGEN.md`.
+- World is 64 blocks tall (8 chunks), view radius 10 chunks (80 blocks), far plane 300. `--seed` and `--cam` options; Ctrl = 5x speed.
+- `worldmap` tool renders a top-down map without a GPU. Generation costs about 70-150 us per chunk.
+- Tests: determinism, border agreement with `heightAt`, no floating blocks, landforms present, crater bowl+rim, streaming on real terrain. Pass in Release, ASan and TSan.
+- Screenshot on software Vulkan shows streamed mountain terrain rendering; not run on a real GPU.
+- Not done: water, trees, foliage, flowers, herbs, mushrooms, caves, biome tints.
+
 ## Next
-Procedural world (noise, biomes, water, trees) with the hybrid smooth-terrain plan in `docs/SMOOTH_TERRAIN_PLAN.md`, then player physics and block editing.
+Surface features pass (trees, foliage, flowers, herbs, mushrooms) and water, then player physics + block editing (`docs/SMOOTH_TERRAIN_PLAN.md` for the optional smooth terrain).

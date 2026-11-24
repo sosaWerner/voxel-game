@@ -4,6 +4,7 @@
 #include "Blocks.h"
 #include "Chunk.h"
 #include "ChunkManager.h"
+#include "WorldGen.h"
 
 #include <atomic>
 #include <chrono>
@@ -127,12 +128,12 @@ static bool settle(ChunkManager& m, Tracker& t, const glm::vec3& pos, int maxFra
 
 // Every chunk's uploaded mesh must equal a single-threaded reference built from
 // the final world data. Proves tickets + neighbour invalidation leave no stale mesh.
-static void verifyAgainstReference(ChunkManager& m, Tracker& t, const glm::vec3& pos, int radius) {
+static void verifyAgainstReference(ChunkManager& m, Tracker& t, const glm::vec3& pos, int radius, int yMax = 1) {
     const int cx = static_cast<int>(pos.x) / CHUNK_SIZE, cz = static_cast<int>(pos.z) / CHUNK_SIZE;
     size_t checked = 0;
     for (int dz = -radius - 2; dz <= radius + 2; dz++)
         for (int dx = -radius - 2; dx <= radius + 2; dx++)
-            for (int y = 0; y <= 1; y++) {
+            for (int y = 0; y <= yMax; y++) {
                 const ChunkCoord c{ cx + dx, y, cz + dz };
                 const Chunk* self = m.chunkAt(c);
                 if (!self) { CHECK(t.gpu.find(c) == t.gpu.end()); continue; }
@@ -196,6 +197,26 @@ static void testStreaming() {
     CHECK(t.gpu.size() < 2000);
 }
 
+static void testTerrainStreaming() {
+    std::printf("chunk manager: streaming real terrain (64-block-tall world)\n");
+    const TerrainGenerator terrain(2024);
+    ChunkManagerConfig cfg; cfg.radius = 5; cfg.yMin = 0; cfg.yMax = 7; cfg.threads = 4; cfg.maxUploadsPerFrame = 12;
+    ChunkManager m([&terrain](const ChunkCoord& c) { return terrain.generate(c); }, cfg);
+    Tracker t;
+    glm::vec3 pos(0.5f, 40.0f, 0.5f);
+    CHECK(settle(m, t, pos));
+    verifyAgainstReference(m, t, pos, cfg.radius, 7);
+    ChunkManager::Output out;
+    for (int step = 0; step < 300; step++) {
+        pos.x += 2.3f; pos.z += 1.1f;
+        m.update(pos, out); t.apply(out);
+        std::this_thread::sleep_for(std::chrono::microseconds(150));
+    }
+    CHECK(settle(m, t, pos));
+    verifyAgainstReference(m, t, pos, cfg.radius, 7);
+    CHECK(m.stats().failed == 0);
+}
+
 static void testShutdown() {
     std::printf("chunk manager: destroy with jobs in flight (x60)\n");
     for (int n = 0; n < 60; n++) {
@@ -223,9 +244,82 @@ static void testFailingGenerator() {
     CHECK(m.stats().loaded > 0);
 }
 
+static void testWorldGen() {
+    std::printf("world generation\n");
+    const TerrainGenerator a(42), a2(42), b(43);
+
+    // Deterministic per seed, different between seeds.
+    int diff = 0, same = 0;
+    for (int i = 0; i < 400; i++) {
+        const int x = i * 37 - 5000, z = i * -53 + 1200;
+        same += a.heightAt(x, z) == a2.heightAt(x, z);
+        diff += a.heightAt(x, z) != b.heightAt(x, z);
+    }
+    CHECK(same == 400);
+    CHECK(diff > 200);
+
+    // generate() agrees with heightAt()/surfaceBlock() for every column, across
+    // chunk borders and negative coordinates.
+    int mismatches = 0;
+    for (int cz = -3; cz <= 2; cz++) for (int cx = -3; cx <= 2; cx++) {
+        std::vector<Chunk> column;
+        for (int cy = 0; cy < 8; cy++) column.push_back(a.generate({ cx, cy, cz }));
+        for (int z = 0; z < CHUNK_SIZE; z++) for (int x = 0; x < CHUNK_SIZE; x++) {
+            const int wx = cx * CHUNK_SIZE + x, wz = cz * CHUNK_SIZE + z;
+            const int h = a.heightAt(wx, wz);
+            int top = -1;
+            for (int y = 63; y >= 0; y--) if (column[y / CHUNK_SIZE].blocks[x][y % CHUNK_SIZE][z]) { top = y; break; }
+            if (top != h) mismatches++;
+            else if (column[top / CHUNK_SIZE].blocks[x][top % CHUNK_SIZE][z] != a.surfaceBlock(wx, wz)) mismatches++;
+            // solid all the way down (no floating blocks or holes)
+            for (int y = 0; y <= top; y++) if (!column[y / CHUNK_SIZE].blocks[x][y % CHUNK_SIZE][z]) mismatches++;
+        }
+    }
+    CHECK(mismatches == 0);
+
+    // Landforms actually occur, and heights stay inside the world.
+    int minH = 999, maxH = -999, mountains = 0, foothills = 0, craters = 0, plains = 0;
+    float rimMax = -1, bowlMin = 999;
+    for (int z = -3000; z < 3000; z += 6) for (int x = -3000; x < 3000; x += 6) {
+        const TerrainSample s = a.sample(x, z);
+        minH = std::min(minH, (int)s.height); maxH = std::max(maxH, (int)s.height);
+        mountains += s.mountain > 0.5f;
+        foothills += s.foothill > 0.5f && s.mountain < 0.2f;
+        plains += s.foothill < 0.1f;
+        if (s.craterD < 0.5f) { craters++; bowlMin = std::min(bowlMin, s.height); }
+    }
+    std::printf("  heights %d..%d  mountain=%d foothill=%d plain=%d crater-samples=%d\n", minH, maxH, mountains, foothills, plains, craters);
+    CHECK(minH >= 2 && maxH <= a.params().maxHeight);
+    CHECK(mountains > 500);
+    CHECK(foothills > 500);
+    CHECK(plains > 5000);
+    CHECK(craters > 50);
+    (void)rimMax; (void)bowlMin;
+
+    // A crater is a bowl with a raised rim: find one and compare centre vs rim ring.
+    bool foundBowl = false;
+    for (int z = -2000; z < 2000 && !foundBowl; z += 4) for (int x = -2000; x < 2000 && !foundBowl; x += 4) {
+        const TerrainSample c = a.sample(x, z);
+        if (c.craterD > 0.08f || c.craterD < 0.0f) continue;
+        // walk outward to the rim (d ~ 1) along +x and compare
+        float rim = c.height;
+        for (int k = 4; k < 60; k += 2) rim = std::max(rim, a.sample(x + k, z).height);
+        if (rim - c.height >= 4.0f) foundBowl = true;
+    }
+    CHECK(foundBowl);
+
+    // Generation cost (informational): one full column of 8 chunks.
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 200; i++) a.generate({ i, i % 8, -i });
+    const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 200.0;
+    std::printf("  generate(): %.0f us per chunk\n", us);
+}
+
 int main() {
+    testWorldGen();
     testMesher();
     testStreaming();
+    testTerrainStreaming();
     testShutdown();
     testFailingGenerator();
     if (g_failures) { std::printf("%d CHECK(S) FAILED\n", g_failures); return 1; }

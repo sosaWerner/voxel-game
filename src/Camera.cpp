@@ -60,7 +60,9 @@ void setupInput(GLFWwindow* window, InputState& input) {
 }
 
 void processInput(GLFWwindow* window, Camera& camera, float deltaTime) {
-    const float velocity = camera.moveSpeed * deltaTime;
+    // Hold Left Ctrl to move 5x faster (the world is big now).
+    const float boost = glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS ? 5.0f : 1.0f;
+    const float velocity = camera.moveSpeed * boost * deltaTime;
     const glm::vec3 right = glm::normalize(glm::cross(camera.front, camera.up));
 
     if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)          camera.position += camera.front * velocity;
