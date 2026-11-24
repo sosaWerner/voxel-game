@@ -14,3 +14,8 @@
 - Camera far plane is 100 units; load radius 6 chunks x 8 = 48 units. Raise both together.
 - `generateTestChunk` is a placeholder generator (flat ground); the ChunkManager takes any thread-safe generator.
 - Smooth terrain (marching cubes) is design only: see docs/SMOOTH_TERRAIN_PLAN.md.
+- Stone-only mountains look flat/grey; needs tile variants, tint noise, or more rock types (see "personality" ideas).
+- Sand in low areas is placeholder "shore" for the future water pass; without water it looks like sand patches.
+- No water, trees, foliage or decorations yet.
+- Initial load of a 10-chunk radius takes a while on software Vulkan (16 uploads per frame); expected to be fast on a real GPU, not yet measured.
+- Craters and mountains are tuned by eye from top-down maps and one screenshot; expect tuning.

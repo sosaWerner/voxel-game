@@ -8,7 +8,7 @@ struct Camera {
     glm::vec3 up       = glm::vec3(0.0f, 1.0f, 0.0f);
     float yaw   = -90.0f; // -90 so the camera starts facing -Z, not +X
     float pitch = -30.0f; // tilted down so the platform is in view on launch
-    float moveSpeed = 2.5f;
+    float moveSpeed = 8.0f;
     float mouseSensitivity = 0.1f;
 
     glm::mat4 getViewMatrix() const {

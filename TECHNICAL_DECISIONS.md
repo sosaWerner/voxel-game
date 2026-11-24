@@ -33,3 +33,10 @@
 - Chunk meshing waits until every LOADED neighbour has its blocks; unloaded neighbours count as air. When a chunk's blocks arrive, already-meshed neighbours are invalidated and remeshed. Unloading does not remesh neighbours (hysteresis margin of 1 chunk).
 - ChunkManager is CPU-only; main() passes its output to the Renderer. ThreadPool is the last member so it is joined first.
 - Pool size: hardware threads - 1, at least 1.
+
+## World generation
+- Pure function of (seed, x, z): no shared state, so workers can generate any chunk in any order.
+- Own Perlin/ridged noise (integer hash + constant gradient table) for reproducible seeds across platforms.
+- Craters on a grid with one optional crater per cell, influence < cell size so a 3x3 cell check is exact.
+- Heights clamped to the 64-block world; mountain height budgeted to fit. Raising the world height means raising `yMax` in main and `maxHeight`.
+- Test generator `generateTestChunk` stays for mesher/streaming tests only.
