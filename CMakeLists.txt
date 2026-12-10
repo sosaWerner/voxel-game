@@ -59,6 +59,7 @@ add_executable(voxel_game
     src/TextureArray.cpp
     src/Blocks.cpp
     src/Camera.cpp
+    src/Player.cpp
     src/Chunk.cpp
     src/ChunkMeshes.cpp
     src/ChunkManager.cpp
@@ -88,7 +89,7 @@ endif()
 option(VOXEL_TESTS "Build headless tests" ON)
 if(VOXEL_TESTS)
     add_executable(voxel_tests
-        tests/voxel_tests.cpp src/Chunk.cpp src/Blocks.cpp src/ChunkManager.cpp src/WorldGen.cpp)
+        tests/voxel_tests.cpp src/Chunk.cpp src/Blocks.cpp src/ChunkManager.cpp src/WorldGen.cpp src/Player.cpp)
     target_link_libraries(voxel_tests Vulkan::Vulkan glfw glm::glm Threads::Threads)
     target_include_directories(voxel_tests PRIVATE src)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

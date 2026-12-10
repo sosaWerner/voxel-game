@@ -33,6 +33,9 @@ struct InputState {
 // callback, and cursor capture. `input` must outlive the window.
 void setupInput(GLFWwindow* window, InputState& input);
 
+// Walk mode: the horizontal velocity the WASD keys ask for (Ctrl = sprint).
+glm::vec3 walkInput(GLFWwindow* window, const Camera& camera);
+
 // Polled every frame (not callback-driven) so movement is smooth, frame-rate
 // independent via deltaTime, and several keys can be held at once.
 void processInput(GLFWwindow* window, Camera& camera, float deltaTime);

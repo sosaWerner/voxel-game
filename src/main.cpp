@@ -5,9 +5,11 @@
 #include "Camera.h"
 #include "Chunk.h"
 #include "ChunkManager.h"
+#include "Player.h"
 #include "Renderer.h"
 #include "WorldGen.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -74,6 +76,30 @@ int main(int argc, char** argv) {
         ChunkManager::Output chunkOut;
         double titleTimer = 0.0;
 
+        // F switches between flying (default) and walking.
+        Player player;
+        bool walking = false;
+        bool fWasDown = false;
+        const int worldHeight = (cfg.yMax + 1) * CHUNK_SIZE;
+        auto chunkFor = [](int x, int y, int z) {
+            auto div = [](int v) { return static_cast<int>(std::floor(static_cast<float>(v) / CHUNK_SIZE)); };
+            return ChunkCoord{ div(x), div(y), div(z) };
+        };
+        const SolidQuery solid = [&](int x, int y, int z) {
+            if (y < 0) return true;
+            if (y >= worldHeight) return false;
+            const ChunkCoord c = chunkFor(x, y, z);
+            const Chunk* chunk = chunks.chunkAt(c);
+            if (!chunk) return true; // not loaded yet: block movement into it
+            return chunk->isSolid(x - c.x * CHUNK_SIZE, y - c.y * CHUNK_SIZE, z - c.z * CHUNK_SIZE);
+        };
+        // True once every chunk in the column under `p` has its blocks.
+        auto columnLoaded = [&](const glm::vec3& p) {
+            ChunkCoord c = chunkFor(static_cast<int>(std::floor(p.x)), 0, static_cast<int>(std::floor(p.z)));
+            for (c.y = cfg.yMin; c.y <= cfg.yMax; c.y++) if (!chunks.chunkAt(c)) return false;
+            return true;
+        };
+
         double lastTime = glfwGetTime();
         while (!glfwWindowShouldClose(window)) {
             const double now = glfwGetTime();
@@ -81,7 +107,25 @@ int main(int argc, char** argv) {
             lastTime = now;
 
             glfwPollEvents();
-            processInput(window, inputState.camera, deltaTime);
+            Camera& camera = inputState.camera;
+            const bool fDown = glfwGetKey(window, GLFW_KEY_F) == GLFW_PRESS;
+            if (fDown && !fWasDown && (walking || columnLoaded(camera.position))) {
+                walking = !walking;
+                if (walking) player.placeAtEye(camera.position, solid);
+            }
+            fWasDown = fDown;
+
+            if (!walking) {
+                processInput(window, camera, deltaTime);
+            } else {
+                if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) glfwSetWindowShouldClose(window, true);
+                // Wait (don't fall) if the ground here has not been generated yet.
+                if (columnLoaded(player.feet)) {
+                    const bool jump = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
+                    player.update(deltaTime, walkInput(window, camera), jump, solid);
+                }
+                camera.position = player.eye();
+            }
 
             chunks.update(inputState.camera.position, chunkOut);
             for (const ChunkCoord& c : chunkOut.removed) renderer.removeChunkMesh(c);

@@ -73,3 +73,20 @@ void processInput(GLFWwindow* window, Camera& camera, float deltaTime) {
     if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) camera.position -= camera.up * velocity;
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)     glfwSetWindowShouldClose(window, true);
 }
+
+glm::vec3 walkInput(GLFWwindow* window, const Camera& camera) {
+    // Flatten the view direction so looking down does not slow you.
+    const float yawRad = glm::radians(camera.yaw);
+    const glm::vec3 forward(std::cos(yawRad), 0.0f, std::sin(yawRad));
+    const glm::vec3 right(-forward.z, 0.0f, forward.x);
+
+    glm::vec3 dir(0.0f);
+    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) dir += forward;
+    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) dir -= forward;
+    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) dir -= right;
+    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) dir += right;
+    if (glm::dot(dir, dir) < 0.01f) return glm::vec3(0.0f);
+
+    const bool sprint = glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS;
+    return glm::normalize(dir) * (sprint ? 7.0f : 4.5f);
+}

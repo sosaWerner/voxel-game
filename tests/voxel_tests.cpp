@@ -4,12 +4,14 @@
 #include "Blocks.h"
 #include "Chunk.h"
 #include "ChunkManager.h"
+#include "Player.h"
 #include "WorldGen.h"
 
 #include <atomic>
 #include <chrono>
 #include <stdexcept>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -315,7 +317,44 @@ static void testWorldGen() {
     std::printf("  generate(): %.0f us per chunk\n", us);
 }
 
+static void testPlayer() {
+    std::printf("player\n");
+    // Flat ground (top at y=10), a 1-block step at x>=5, a tall wall at z>=5.
+    const SolidQuery world = [](int x, int y, int z) {
+        return y < 10 || (x >= 5 && y < 11) || (z >= 5 && y < 20);
+    };
+    const float dt = 1.0f / 60.0f;
+    const glm::vec3 none(0.0f);
+    auto run = [&](Player& p, int frames, glm::vec3 walk, bool jump) {
+        for (int i = 0; i < frames; i++) p.update(dt, walk, jump, world);
+    };
+
+    Player p;
+    p.placeAtEye({ 0.5f, 20.0f, 0.5f }, world);
+    run(p, 180, none, false);
+    CHECK(p.onGround && std::abs(p.feet.y - 10.0f) < 0.01f);   // falls and lands
+
+    run(p, 180, { 4.5f, 0, 0 }, false);
+    CHECK(p.feet.x < 4.71f && p.feet.x > 4.65f);                // stopped by the step
+    run(p, 60, { 4.5f, 0, 0 }, true);
+    run(p, 60, none, false);
+    CHECK(p.feet.x > 5.0f && std::abs(p.feet.y - 11.0f) < 0.01f); // jumped onto it
+
+    run(p, 180, { 0, 0, 4.5f }, true);
+    CHECK(p.feet.z < 4.71f);                                    // wall too tall to jump
+
+    Player buried;
+    buried.placeAtEye({ 0.5f, 5.0f, 0.5f }, world);
+    CHECK(buried.feet.y >= 10.0f);                              // lifted out of ground
+
+    Player stalled;
+    stalled.placeAtEye({ 0.5f, 40.0f, 0.5f }, world);
+    stalled.update(30.0f, none, false, world);
+    CHECK(stalled.feet.y > 38.0f);                              // a stall is clamped
+}
+
 int main() {
+    testPlayer();
     testWorldGen();
     testMesher();
     testStreaming();
